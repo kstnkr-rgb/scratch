@@ -1,0 +1,959 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <!-- user-scalable=no + maximum-scale=1 — запрещаем зум -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Скретч-карта</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      /* Фиксируем высоту — без скролла страницы */
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    body {
+      background:
+        url('background.png') center / cover no-repeat fixed,
+        linear-gradient(160deg, #060b1c 0%, #0a1328 100%);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* ── SCREENS ── */
+    .screen {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      /* 100dvh корректно работает с адресной строкой Safari */
+      height: 100dvh;
+      height: 100vh; /* fallback */
+      overflow: hidden;
+    }
+    .screen.active { display: flex; }
+
+    /* ══════════════════════════════════
+       SCRATCH SCREEN
+    ══════════════════════════════════ */
+    #scratchScreen {
+      gap: clamp(10px, 2.5vh, 24px);
+      padding:
+        max(env(safe-area-inset-top), 20px)
+        16px
+        max(env(safe-area-inset-bottom), 16px);
+    }
+
+    .title {
+      font-size: clamp(1rem, 4vw, 1.4rem);
+      font-weight: 700;
+      color: #93c5fd;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+
+    .hint {
+      font-size: 0.78rem;
+      color: #475569;
+      letter-spacing: 1px;
+      text-align: center;
+      min-height: 1.2em;
+      transition: opacity 0.4s;
+      flex-shrink: 0;
+    }
+
+    .card-wrapper {
+      position: relative;
+      border-radius: 18px;
+      box-shadow:
+        0 12px 40px rgba(0,0,0,0.5),
+        0 0 0 2px rgba(255,215,0,0.3);
+      flex-shrink: 0;
+    }
+
+    .prize-layer {
+      position: absolute;
+      inset: 0;
+      border-radius: 18px;
+      background: url('back_default.png') center / cover no-repeat, #f0f4ff;
+      overflow: hidden;
+    }
+
+    .prize-content {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 16px;
+      background: rgba(255,255,255,0.62);
+    }
+
+    .prize-star    { font-size: 28px; line-height: 1; }
+    .prize-divider { width: 40px; height: 2px; border-radius: 1px; }
+    .prize-label-txt {
+      font-size: 9px; font-weight: 700;
+      letter-spacing: 2.5px; text-transform: uppercase;
+    }
+    .prize-value {
+      font-size: clamp(16px, 4vw, 20px);
+      font-weight: 800;
+      text-align: center;
+      line-height: 1.25;
+    }
+
+    #scratchCanvas {
+      position: absolute;
+      inset: 0;
+      border-radius: 18px;
+      cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%23ffffff' stroke-width='2' opacity='0.8'/%3E%3C/svg%3E") 16 16, crosshair;
+      touch-action: none;
+      transition: opacity 0.55s ease;
+    }
+
+    /* Next ticket button */
+    .next-btn {
+      padding: 12px 40px;
+      background: linear-gradient(145deg, #2563eb, #1a4fd8);
+      color: #e2e8f0;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 4px 18px #2563eb44;
+      transition: all 0.2s;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(6px);
+      flex-shrink: 0;
+    }
+    .next-btn.visible {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+    .next-btn:hover  { transform: translateY(-1px); box-shadow: 0 6px 26px #3b82f666; }
+    .next-btn:active { transform: translateY(0); }
+
+    /* Album nav — прижимается к низу */
+    .album-link {
+      margin-top: auto;
+      padding: 10px 28px;
+      background: transparent;
+      color: #7c6faa;
+      border: 1.5px solid #3b2f6e;
+      border-radius: 9px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.2s;
+      flex-shrink: 0;
+    }
+    .album-link:hover { border-color: #7c3aed; color: #a78bfa; }
+
+    /* ══════════════════════════════════
+       ALBUM SCREEN
+    ══════════════════════════════════ */
+    #albumScreen {
+      padding: 0;
+      justify-content: flex-start;
+    }
+
+    .album-top-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding:
+        max(env(safe-area-inset-top), 28px)
+        16px
+        12px;
+      flex-shrink: 0;
+    }
+
+    .album-back-btn {
+      background: rgba(255,255,255,0.08);
+      border: none;
+      border-radius: 20px;
+      padding: 7px 14px;
+      color: #94a3b8;
+      font-size: 0.78rem;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      cursor: pointer;
+      font-weight: 600;
+      transition: color 0.2s;
+    }
+    .album-back-btn:hover { color: #a78bfa; }
+
+    .album-screen-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      color: #93c5fd;
+    }
+
+    .album-content {
+      flex: 1;
+      width: 100%;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 0 12px max(env(safe-area-inset-bottom), 16px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .album-card {
+      background: rgba(15, 10, 45, 0.72);
+      backdrop-filter: blur(14px);
+      border: 1.5px solid rgba(255,255,255,0.1);
+      border-radius: 24px;
+      padding: 20px 16px;
+      width: 100%;
+      max-width: 400px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      box-shadow: 0 4px 32px rgba(0,0,0,0.35);
+    }
+
+    /* ── STICKER GRID (from booster project) ── */
+    .sticker-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      width: 100%;
+      max-width: 364px;
+    }
+
+    .slot {
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.06);
+      border: 2px solid rgba(255,255,255,0.15);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1em;
+      transition: background 0.25s, border-color 0.25s, box-shadow 0.25s;
+    }
+
+    .slot.zone-silver { border-color: rgba(192,192,192,0.45); background: rgba(192,192,192,0.07); }
+    .slot.zone-silver.filled {
+      background: rgba(192,192,192,0.2);
+      border-color: #c0c0c0;
+      box-shadow: 0 0 8px rgba(192,192,192,0.4);
+    }
+
+    .slot.zone-gold { border-color: rgba(251,191,36,0.45); background: rgba(251,191,36,0.07); }
+    .slot.zone-gold.filled {
+      background: rgba(251,191,36,0.2);
+      border-color: #fbbf24;
+      box-shadow: 0 0 8px rgba(251,191,36,0.5);
+    }
+
+    .slot.next-target { animation: slotPulse 1s ease-in-out infinite; }
+    .slot.zone-silver.next-target { border-color: #c0c0c0; }
+    .slot.zone-gold.next-target   { border-color: #fbbf24; }
+
+    @keyframes slotPulse {
+      0%,100% { box-shadow: 0 0 6px rgba(255,255,255,0.25); }
+      50%      { box-shadow: 0 0 18px rgba(255,255,255,0.6); }
+    }
+
+    .slot:not(.filled) { font-size: 0.65em; font-weight: 700; }
+    .slot.zone-silver:not(.filled) { color: rgba(180,180,200,0.7); }
+    .slot.zone-gold:not(.filled)   { color: rgba(200,160,40,0.8); }
+
+    @keyframes albumShake {
+      0%,100% { transform: translate(0,0) rotate(0deg); }
+      20%     { transform: translate(-4px, 3px) rotate(-3deg); }
+      40%     { transform: translate(4px,-3px) rotate(3deg); }
+      60%     { transform: translate(-3px, 4px) rotate(-2deg); }
+      80%     { transform: translate(3px,-2px) rotate(2deg); }
+    }
+    .album-shake { animation: albumShake 0.55s ease-in-out; }
+
+    /* ── STICKER TRAY (from booster project) ── */
+    .sticker-tray {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 10px 20px;
+      background: rgba(255,255,255,0.04);
+      border: 1.5px solid #3b2f6e;
+      border-radius: 16px;
+    }
+
+    .sticker-source {
+      border-radius: 50%;
+      background: rgba(167,139,250,0.2);
+      border: 2px solid #a78bfa;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.3em;
+      cursor: grab;
+      flex-shrink: 0;
+      transition: opacity 0.2s, transform 0.15s;
+    }
+    .sticker-source:active { transform: scale(0.92); }
+    .sticker-source.empty  { opacity: 0.25; cursor: default; pointer-events: none; }
+
+    .sticker-tray-label { font-size: 0.82rem; color: #7c6faa; letter-spacing: 0.5px; }
+    .sticker-tray-label span { font-weight: 700; color: #a78bfa; font-size: 1rem; }
+
+    .sticker-ghost {
+      position: fixed;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(167,139,250,0.85);
+      border: 2px solid #a78bfa;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.3em;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate(-50%, -50%);
+      z-index: 300;
+      transition: opacity 0.12s;
+    }
+    .sticker-ghost.dragging { opacity: 1; }
+
+    /* ── ALBUM COMPLETE POPUP ── */
+    .popup-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.7);
+      z-index: 200;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 0 16px max(env(safe-area-inset-bottom), 44px);
+    }
+    .popup-overlay.show { display: flex; }
+
+    .popup-box {
+      background: #160d2e;
+      border: 1.5px solid #3b2f6e;
+      border-radius: 18px;
+      padding: 28px 20px 20px;
+      width: 100%;
+      max-width: 340px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      text-align: center;
+    }
+
+    .popup-title {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #a78bfa;
+    }
+
+    .popup-close {
+      padding: 10px;
+      background: transparent;
+      border: 1.5px solid #3b2f6e;
+      border-radius: 8px;
+      color: #7c6faa;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .popup-close:hover { border-color: #7c3aed; color: #a78bfa; }
+
+    /* ── STICKER EARNED TOAST ── */
+    .sticker-toast {
+      position: fixed;
+      top: max(env(safe-area-inset-top), 16px);
+      left: 50%;
+      transform: translateX(-50%) translateY(-80px);
+      background: linear-gradient(145deg, #7c3aed, #6d28d9);
+      color: #fff;
+      border-radius: 24px;
+      padding: 10px 24px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 1px;
+      z-index: 400;
+      transition: transform 0.4s cubic-bezier(0.34,1.56,0.64,1), opacity 0.3s;
+      opacity: 0;
+      pointer-events: none;
+      white-space: nowrap;
+      box-shadow: 0 4px 20px rgba(109,40,217,0.6);
+    }
+    .sticker-toast.show {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════
+     SCRATCH SCREEN
+══════════════════════════════════ -->
+<div class="screen active" id="scratchScreen">
+  <h1 class="title">Скретч-карта</h1>
+  <p class="hint" id="hint">Сотри слой пальцем</p>
+
+  <div class="card-wrapper" id="cardWrapper">
+    <div class="prize-layer">
+      <div class="prize-content">
+        <div class="prize-star"      id="prizeStar"></div>
+        <div class="prize-divider"   id="prizeDivider"></div>
+        <div class="prize-label-txt" id="prizeLabel">Ваш приз</div>
+        <div class="prize-value"     id="prizeValue">—</div>
+      </div>
+    </div>
+    <canvas id="scratchCanvas"></canvas>
+  </div>
+
+  <button class="next-btn" id="nextBtn">Следующий билет</button>
+
+  <button class="album-link" id="albumNavBtn">
+    Альбом · <span id="stickerBadge">0</span> наклеек
+  </button>
+</div>
+
+<!-- ══════════════════════════════════
+     ALBUM SCREEN
+══════════════════════════════════ -->
+<div class="screen" id="albumScreen">
+  <div class="album-top-bar">
+    <button class="album-back-btn" id="albumBackBtn">← Назад</button>
+    <p class="album-screen-title">Альбом</p>
+    <div style="width:80px"></div>
+  </div>
+
+  <div class="album-content">
+    <div class="album-card">
+      <div class="sticker-grid" id="stickerGrid"></div>
+      <div class="sticker-tray">
+        <div class="sticker-source" id="stickerSource">🐱</div>
+        <div class="sticker-tray-label">
+          <span id="stickerCountEl">0</span> наклеек — перетащи на слот
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════
+     ALBUM COMPLETE POPUP
+══════════════════════════════════ -->
+<div class="popup-overlay" id="albumCompletePopup">
+  <div class="popup-box">
+    <div style="font-size:2.6rem;line-height:1;">🐱</div>
+    <p class="popup-title">Альбом заполнен!</p>
+    <p style="font-size:0.88rem;color:#d1d5db;line-height:1.6;">
+      Вы собрали все наклейки.<br>
+      Покажите этот экран на кассе и получите котика за
+      <span style="color:#fbbf24;font-weight:700;">1 рубль!</span>
+    </p>
+    <button class="popup-close" id="albumCompleteClose">Ура!</button>
+  </div>
+</div>
+
+<!-- Drag ghost -->
+<div class="sticker-ghost" id="stickerGhost">🐱</div>
+
+<!-- Toast notification -->
+<div class="sticker-toast" id="stickerToast">🐱 +1 наклейка в альбом!</div>
+
+<script>
+/* ── TICKETS ─────────────────────────────── */
+const TICKETS = [
+  {
+    file:      'Back_blue.png',
+    prize:     'Честная скидка 20%',
+    star:      '🎫',
+    accent:    '#1d4ed8',
+    divider:   'linear-gradient(90deg,#1d4ed8,#60a5fa,#1d4ed8)',
+    isSticker: false,
+  },
+  {
+    file:      'Back_foil.png',
+    prize:     'Наклейка в альбом',
+    star:      '✨',
+    accent:    '#7c3aed',
+    divider:   'linear-gradient(90deg,#7c3aed,#c4b5fd,#7c3aed)',
+    isSticker: true,
+  },
+  {
+    file:      'Back_green.png',
+    prize:     'Билет на розыгрыш iPhone 18',
+    star:      '🏆',
+    accent:    '#15803d',
+    divider:   'linear-gradient(90deg,#15803d,#4ade80,#15803d)',
+    isSticker: false,
+  },
+];
+
+/* ── STATE ───────────────────────────────── */
+let ticketIdx    = 0;
+let painting     = false;
+let revealed     = false;
+let scratchMoves = 0;
+let W = 300, H = 180;
+
+const state = {
+  stickerCount:   0,
+  stickersFilled: 0,
+};
+
+/* ── DOM REFS ────────────────────────────── */
+const canvas         = document.getElementById('scratchCanvas');
+const ctx            = canvas.getContext('2d');
+const cardWrapper    = document.getElementById('cardWrapper');
+const prizeValue     = document.getElementById('prizeValue');
+const prizeStar      = document.getElementById('prizeStar');
+const prizeDivider   = document.getElementById('prizeDivider');
+const prizeLabel     = document.getElementById('prizeLabel');
+const nextBtn        = document.getElementById('nextBtn');
+const hint           = document.getElementById('hint');
+const stickerBadge   = document.getElementById('stickerBadge');
+const stickerCountEl = document.getElementById('stickerCountEl');
+const stickerToast   = document.getElementById('stickerToast');
+
+/* ── SCREENS ─────────────────────────────── */
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+document.getElementById('albumNavBtn').addEventListener('click', () => {
+  buildAlbum();
+  updateStickerUI();
+  showScreen('albumScreen');
+});
+document.getElementById('albumBackBtn').addEventListener('click', () => showScreen('scratchScreen'));
+
+/* ── PRELOAD IMAGES ──────────────────────── */
+const imgs = {};
+TICKETS.forEach(t => {
+  const img = new Image();
+  img.src = t.file;
+  imgs[t.file] = img;
+});
+
+/* ── SCRATCH GAME ────────────────────────── */
+function applyPrizeStyle(ticket) {
+  prizeStar.textContent         = ticket.star;
+  prizeDivider.style.background = ticket.divider;
+  prizeLabel.style.color        = ticket.accent + 'bb';
+  prizeValue.style.color        = ticket.accent;
+  prizeValue.textContent        = ticket.prize;
+}
+
+function setupCanvas(img) {
+  const nw = img.naturalWidth;
+  const nh = img.naturalHeight;
+  // Оставляем место для заголовка, подсказки, кнопок и альбом-ссылки
+  const maxW = Math.min(window.innerWidth  - 32, 400);
+  const maxH = Math.min(window.innerHeight * 0.42, 280);
+  const scale = Math.min(maxW / nw, maxH / nh, 1);
+  W = Math.round(nw * scale);
+  H = Math.round(nh * scale);
+
+  cardWrapper.style.width  = W + 'px';
+  cardWrapper.style.height = H + 'px';
+
+  canvas.width  = W;
+  canvas.height = H;
+  canvas.style.opacity       = '1';
+  canvas.style.pointerEvents = 'auto';
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(img, 0, 0, W, H);
+
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.beginPath();
+  ctx.roundRect(0, 0, W, H, 18);
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function startGame() {
+  revealed     = false;
+  painting     = false;
+  scratchMoves = 0;
+
+  const ticket = TICKETS[ticketIdx % TICKETS.length];
+  applyPrizeStyle(ticket);
+
+  canvas.style.opacity       = '1';
+  canvas.style.pointerEvents = 'auto';
+  nextBtn.classList.remove('visible');
+  hint.style.opacity = '1';
+  hint.textContent   = 'Сотри слой пальцем';
+
+  const img = imgs[ticket.file];
+  if (img.complete && img.naturalWidth > 0) {
+    setupCanvas(img);
+  } else {
+    img.onload = () => setupCanvas(img);
+  }
+}
+
+function getPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const src  = e.touches ? e.touches[0] : e;
+  return {
+    x: (src.clientX - rect.left) * (W / rect.width),
+    y: (src.clientY - rect.top)  * (H / rect.height),
+  };
+}
+
+function scratch(x, y) {
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath();
+  ctx.arc(x, y, 22, 0, Math.PI * 2);
+  ctx.fill();
+  scratchMoves++;
+}
+
+function checkOnRelease() {
+  if (revealed) return;
+  let shouldReveal = false;
+  try {
+    const data = ctx.getImageData(0, 0, W, H).data;
+    let transparent = 0;
+    for (let i = 3; i < data.length; i += 32) {
+      if (data[i] < 128) transparent++;
+    }
+    if (transparent / (data.length / 32) > 0.10) shouldReveal = true;
+  } catch (_) {
+    if (scratchMoves >= 3) shouldReveal = true;
+  }
+  if (shouldReveal) autoReveal();
+}
+
+function autoReveal() {
+  revealed = true;
+  hint.style.opacity   = '0';
+  canvas.style.opacity = '0';
+
+  const ticket = TICKETS[ticketIdx % TICKETS.length];
+  if (ticket.isSticker) {
+    state.stickerCount++;
+    updateStickerBadge();
+    showStickerToast();
+  }
+
+  setTimeout(() => {
+    canvas.style.pointerEvents = 'none';
+    nextBtn.classList.add('visible');
+  }, 550);
+}
+
+function showStickerToast() {
+  stickerToast.classList.add('show');
+  setTimeout(() => stickerToast.classList.remove('show'), 2400);
+}
+
+/* ── POINTER EVENTS ──────────────────────── */
+canvas.addEventListener('mousedown', e => {
+  if (revealed) return;
+  painting = true;
+  const p = getPos(e);
+  scratch(p.x, p.y);
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (!painting || revealed) return;
+  const p = getPos(e);
+  scratch(p.x, p.y);
+});
+
+document.addEventListener('mouseup', () => {
+  if (painting) { painting = false; checkOnRelease(); }
+});
+
+canvas.addEventListener('touchstart', e => {
+  if (revealed) return;
+  e.preventDefault();
+  painting = true;
+  const p = getPos(e);
+  scratch(p.x, p.y);
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  if (!painting || revealed) return;
+  e.preventDefault();
+  const p = getPos(e);
+  scratch(p.x, p.y);
+}, { passive: false });
+
+document.addEventListener('touchend', () => {
+  if (painting) { painting = false; checkOnRelease(); }
+});
+
+nextBtn.addEventListener('click', () => {
+  ticketIdx++;
+  startGame();
+});
+
+/* ══════════════════════════════════════════
+   ALBUM (ported from booster/index.html)
+══════════════════════════════════════════ */
+const TOTAL_SLOTS = 20;
+
+function buildAlbum() {
+  const grid = document.getElementById('stickerGrid');
+  if (grid.children.length) return;
+  for (let i = 0; i < TOTAL_SLOTS; i++) {
+    const s = document.createElement('div');
+    s.className = 'slot ' + (i < 15 ? 'zone-silver' : 'zone-gold');
+    s.dataset.idx = i;
+    grid.appendChild(s);
+  }
+  requestAnimationFrame(() => {
+    const sz  = grid.firstElementChild.getBoundingClientRect().width;
+    const src = document.getElementById('stickerSource');
+    src.style.width  = sz + 'px';
+    src.style.height = sz + 'px';
+    const ghost = document.getElementById('stickerGhost');
+    ghost.style.width  = sz + 'px';
+    ghost.style.height = sz + 'px';
+  });
+}
+
+function updateStickerBadge() {
+  stickerBadge.textContent = state.stickerCount;
+}
+
+function updateStickerUI() {
+  stickerCountEl.textContent = state.stickerCount;
+  const src = document.getElementById('stickerSource');
+  src.classList.toggle('empty', state.stickerCount === 0);
+
+  document.querySelectorAll('.slot').forEach((s, i) => {
+    const filled = i < state.stickersFilled;
+    const isNext = i === state.stickersFilled
+                   && state.stickerCount > 0
+                   && state.stickersFilled < TOTAL_SLOTS;
+    s.classList.toggle('filled',      filled);
+    s.classList.toggle('next-target', isNext && !filled);
+    s.textContent = filled ? '🐱' : String(i + 1);
+  });
+}
+
+/* ── STICKER DRAG ────────────────────────── */
+const stickerGhost = document.getElementById('stickerGhost');
+let stickerDragging = false;
+
+function stickerXY(e) {
+  const s = e.changedTouches ? e.changedTouches[0] : e;
+  return { x: s.clientX, y: s.clientY };
+}
+
+function moveGhost(e) {
+  const { x, y } = stickerXY(e);
+  stickerGhost.style.left = x + 'px';
+  stickerGhost.style.top  = y + 'px';
+}
+
+function placeSticker() {
+  if (state.stickersFilled >= TOTAL_SLOTS || state.stickerCount === 0) return;
+  state.stickersFilled++;
+  state.stickerCount--;
+  updateStickerBadge();
+  updateStickerUI();
+  if (state.stickersFilled >= TOTAL_SLOTS) {
+    setTimeout(() => playAlbumCompleteAnimation(), 400);
+  }
+}
+
+document.getElementById('stickerSource').addEventListener('mousedown', e => {
+  if (state.stickerCount === 0) return;
+  stickerDragging = true;
+  stickerGhost.classList.add('dragging');
+  moveGhost(e);
+});
+
+document.getElementById('stickerSource').addEventListener('touchstart', e => {
+  if (state.stickerCount === 0) return;
+  stickerDragging = true;
+  stickerGhost.classList.add('dragging');
+  moveGhost(e);
+}, { passive: true });
+
+document.addEventListener('mousemove', e => {
+  if (!stickerDragging) return;
+  moveGhost(e);
+});
+
+document.addEventListener('touchmove', e => {
+  if (!stickerDragging) return;
+  e.preventDefault();
+  moveGhost(e);
+}, { passive: false });
+
+function onStickerDrop(e) {
+  if (!stickerDragging) return;
+  stickerDragging = false;
+  stickerGhost.classList.remove('dragging');
+  const { x, y } = stickerXY(e);
+  const el   = document.elementFromPoint(x, y);
+  const grid = document.getElementById('stickerGrid');
+  if (grid && (el === grid || grid.contains(el))) placeSticker();
+}
+
+document.addEventListener('mouseup',  onStickerDrop);
+document.addEventListener('touchend', onStickerDrop);
+
+/* ── ALBUM COMPLETE ANIMATION ── */
+function spawnBurstParticles(cx, cy) {
+  const colors = ['#a78bfa','#c4b5fd','#7c3aed','#fbbf24','#f9fafb','#fb923c'];
+  for (let i = 0; i < 30; i++) {
+    const angle = (i / 30) * Math.PI * 2 + Math.random() * 0.3;
+    const dist  = 80 + Math.random() * 150;
+    const tx    = Math.cos(angle) * dist;
+    const ty    = Math.sin(angle) * dist;
+    const color = colors[i % colors.length];
+    const size  = 6 + Math.random() * 12;
+
+    const p = document.createElement('div');
+    p.style.cssText = `
+      position:fixed; border-radius:50%;
+      width:${size}px; height:${size}px;
+      background:${color}; box-shadow:0 0 6px ${color};
+      left:${cx}px; top:${cy}px;
+      transform:translate(-50%,-50%);
+      z-index:601; pointer-events:none; opacity:1;
+    `;
+    document.body.appendChild(p);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      p.style.transition = 'transform 0.75s ease-out, opacity 0.5s ease 0.25s';
+      p.style.transform  = `translate(calc(-50% + ${tx}px), calc(-50% + ${ty}px))`;
+      p.style.opacity    = '0';
+    }));
+    setTimeout(() => p.remove(), 1100);
+  }
+}
+
+function playAlbumCompleteAnimation() {
+  const grid  = document.getElementById('stickerGrid');
+  const slots = [...grid.querySelectorAll('.slot.filled')];
+  if (!slots.length) return;
+
+  const rects    = slots.map(s => s.getBoundingClientRect());
+  const sz       = rects[0].width;
+  const gridRect = grid.getBoundingClientRect();
+  const cx = gridRect.left + gridRect.width  / 2;
+  const cy = gridRect.top  + gridRect.height / 2;
+
+  slots.forEach(s => s.classList.add('album-shake'));
+
+  setTimeout(() => {
+    slots.forEach(s => s.classList.remove('album-shake'));
+
+    const dots = rects.map(r => {
+      const d = document.createElement('div');
+      d.style.cssText = `
+        position:fixed; z-index:600; pointer-events:none;
+        width:${r.width}px; height:${r.height}px; border-radius:50%;
+        background:rgba(167,139,250,0.9); border:2px solid #a78bfa;
+        display:flex; align-items:center; justify-content:center;
+        font-size:${r.width * 0.45}px;
+        left:${r.left}px; top:${r.top}px;
+        transition: left .55s cubic-bezier(.7,0,.3,1),
+                    top  .55s cubic-bezier(.7,0,.3,1),
+                    transform .55s cubic-bezier(.7,0,.3,1),
+                    opacity .55s;
+      `;
+      d.textContent = '🐱';
+      document.body.appendChild(d);
+      return d;
+    });
+    slots.forEach(s => { s.style.opacity = '0'; });
+
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      dots.forEach(d => {
+        d.style.left      = (cx - sz / 2) + 'px';
+        d.style.top       = (cy - sz / 2) + 'px';
+        d.style.transform = 'scale(0.1)';
+        d.style.opacity   = '0';
+      });
+    }));
+
+    setTimeout(() => {
+      dots.forEach(d => d.remove());
+
+      const mSz    = sz * 3.0;
+      const merged = document.createElement('div');
+      merged.style.cssText = `
+        position:fixed; z-index:600; pointer-events:none;
+        width:${mSz}px; height:${mSz}px; border-radius:50%;
+        background:radial-gradient(circle at 35% 35%, #c4b5fd, #7c3aed 70%);
+        border:3px solid #a78bfa;
+        box-shadow:0 0 60px rgba(167,139,250,.9), 0 0 120px rgba(124,58,237,.5);
+        display:flex; align-items:center; justify-content:center;
+        font-size:${mSz * 0.42}px;
+        left:${cx - mSz / 2}px; top:${cy - mSz / 2}px;
+        transform:scale(0);
+        transition:transform .45s cubic-bezier(.34,1.56,.64,1);
+      `;
+      merged.textContent = '🐱';
+      document.body.appendChild(merged);
+
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        merged.style.transform = 'scale(1)';
+      }));
+
+      setTimeout(() => {
+        merged.style.transition = 'transform .22s ease-in, opacity .22s ease-in';
+        merged.style.transform  = 'scale(2.4)';
+        merged.style.opacity    = '0';
+        spawnBurstParticles(cx, cy);
+
+        setTimeout(() => {
+          merged.remove();
+          slots.forEach(s => { s.style.opacity = ''; });
+          setTimeout(() => {
+            document.getElementById('albumCompletePopup').classList.add('show');
+          }, 700);
+        }, 260);
+      }, 500);
+    }, 620);
+  }, 750);
+}
+
+document.getElementById('albumCompleteClose').addEventListener('click', () => {
+  document.getElementById('albumCompletePopup').classList.remove('show');
+  state.stickersFilled = 0;
+  updateStickerUI();
+});
+
+/* ── INIT ────────────────────────────────── */
+buildAlbum();
+updateStickerUI();
+startGame();
+</script>
+</body>
+</html>
