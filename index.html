@@ -58,13 +58,18 @@
     }
 
     .hint {
-      font-size: 0.78rem;
-      color: #475569;
+      font-size: clamp(1.5rem, 5vw, 2.3rem);
+      font-weight: 600;
+      color: #e2e8f0;
       letter-spacing: 1px;
       text-align: center;
-      min-height: 1.2em;
+      min-height: 1.4em;
       transition: opacity 0.4s;
       flex-shrink: 0;
+      background: rgba(0, 0, 0, 0.38);
+      padding: 10px 24px;
+      border-radius: 28px;
+      backdrop-filter: blur(6px);
     }
 
     .card-wrapper {
@@ -145,9 +150,8 @@
     .next-btn:hover  { transform: translateY(-1px); box-shadow: 0 6px 26px #3b82f666; }
     .next-btn:active { transform: translateY(0); }
 
-    /* Album nav — прижимается к низу */
     .album-link {
-      margin-top: auto;
+      margin-top: 0;
       padding: 10px 28px;
       background: transparent;
       color: #7c6faa;
